@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>NBA Head-to-Head Draft — 2-Player</title>
+<style>
+  :root{--bg:#0b1220;--card:#0f1724;--accent:#ffb400;--muted:#9aa4b2}
+  body{margin:0;font-family:Inter,system-ui,Arial;background:var(--bg);color:#e6eef6;display:flex;flex-direction:column;align-items:center;gap:16px;padding:18px}
+  h1{margin:6px 0;font-size:20px}
+  .board{display:flex;gap:16px;width:100%;max-width:1100px}
+  .left,.right{background:var(--card);padding:12px;border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.6)}
+  .left{flex:1}
+  .right{width:420px}
+  canvas{background:#071326;border-radius:8px}
+  .controls{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+  button{background:var(--accent);border:none;padding:8px 12px;border-radius:8px;cursor:pointer;font-weight:700}
+  .muted{color:var(--muted);font-size:13px}
+  .team-info{display:flex;align-items:center;gap:10px}
+  .team-badge{width:48px;height:48px;border-radius:6px;background:#fff;display:grid;place-items:center;color:#000;font-weight:800}
+  .picker{display:flex;gap:8px;margin-top:12px}
+  .positions{display:flex;gap:6px;flex-wrap:wrap}
+  .pos-btn{background:#123;color:#eaf3ff;padding:6px 8px;border-radius:6px;cursor:pointer}
+  .roster{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:12px}
+  .player-card{background:#081827;padding:8px;border-radius:6px}
+  input.search{width:100%;padding:8px;border-radius:8px;border:none;margin-top:8px}
+  .score{font-size:18px;font-weight:800}
+  .small{font-size:12px;color:var(--muted)}
+  .footer{margin-top:12px;color:var(--muted);font-size:13px}
+  .team-list{max-height:220px;overflow:auto;margin-top:8px}
+  .team-item{padding:6px;border-radius:6px;cursor:pointer}
+  .team-item:hover{background:#0b2540}
+</style>
+</head>
+<body>
+  <h1>NBA Head-to-Head Draft — Play with your head (2 players)</h1>
+  <div class="board">
+    <div class="left">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <div class="team-info">
+          <div id="currentBadge" class="team-badge">NBA</div>
+          <div>
+            <div id="currentTeamName">Spin the wheel to pick a team</div>
+            <div class="small muted">Player who spun gets first pick this round</div>
+          </div>
+        </div>
+        <div style="text-align:right">
+          <div class="small">Turn</div>
+          <div id="turnLabel" class="score">Player 1</div>
+        </div>
+      </div>
+
+      <div style="margin-top:12px;display:flex;gap:10px;align-items:center">
+        <button id="spinBtn">Spin Wheel</button>
+        <button id="randomTeamBtn">Random Team</button>
+        <div class="muted">or pick from list:</div>
+      </div>
+
+      <div class="team-list" id="teamList"></div>
+
+      <canvas id="wheel" width="420" height="420" style="margin-top:12px"></canvas>
+
+      <div style="margin-top:12px">
+        <div class="positions small muted">Positions (click to open list):</div>
+        <div id="positions" class="positions" style="margin-top:6px"></div>
+
+        <input id="searchInput" class="search" placeholder="Search players by name... (search across this team's position list)" />
+
+        <div id="playersContainer"></div>
+      </div>
+
+    </div>
+
+    <div class="right">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <div>
+          <div class="small">Player 1 (starts)</div>
+          <div id="p1Name" class="score">Player 1</div>
+        </div>
+        <div>
+          <div class="small">P1 Score</div>
+          <div id="p1Score" class="score">0</div>
+        </div>
+      </div>
+
+      <div style="margin-top:8px">
+        <div class="small">Roster</div>
+        <div id="p1Roster" class="roster"></div>
+      </div>
+
+      <hr style="margin:12px 0;border:none;border-top:1px solid #071822" />
+
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <div>
+          <div class="small">Player 2</div>
+          <div id="p2Name" class="score">Player 2</div>
+        </div>
+        <div>
+          <div class="small">P2 Score</div>
+          <div id="p2Score" class="score">0</div>
+        </div>
+      </div>
+
+      <div style="margin-top:8px">
+        <div class="small">Roster</div>
+        <div id="p2Roster" class="roster"></div>
+      </div>
+
+      <div class="footer">
+        Rules: 2 players. Whoever spins gets first pick from that team, then the other picks from same team. Next spin is by the other player and they get first pick. Each team has 6 clickable slots: PG, SG, SF, PF, C, 6th. You CAN appear in multiple position lists if historically played there (primary/secondary positions are separate entries). No duplicates across both rosters — once drafted, a player instance is blocked.
+      </div>
+    </div>
+  </div>
+
+<script>
+// ============ SAMPLE DATA ============
+// This is a small sample dataset to demonstrate the game. In the final version you can expand
+// it to ALL-TIME players for every team. Each player entry is a unique "team+name+position" record
+// so the same player (LeBron) can appear multiple times for different teams or positions.
+
+const DATA = {
+  "Lakers": [
+    {name: "LeBron James (LAL) - PG prime", position: "PG", rating: 98},
+    {name: "LeBron James (LAL) - SF prime", position: "SF", rating: 97},
+    {name: "Anthony Davis", position: "PF", rating: 92},
+    {name: "Russell Westbrook (LAL)", position: "SG", rating: 85},
+    {name: "D'Angelo Russell (LAL)", position: "SG", rating: 79},
+    {name: "Dwight Howard (LAL)", position: "C", rating: 78},
+    {name: "6th Man - Dennis Schroder", position: "6th", rating: 75}
+  ],
+  "Cavaliers": [
+    {name: "LeBron James (CLE) - SF prime", position: "SF", rating: 98},
+    {name: "Kyrie Irving (CLE)", position: "PG", rating: 92},
+    {name: "Kevin Love (CLE)", position: "PF", rating: 86},
+    {name: "Zydrunas Ilgauskas", position: "C", rating: 80},
+    {name: "Tristan Thompson", position: "C", rating: 76},
+    {name: "6th Man - Mo Williams", position: "6th", rating: 74}
+  ],
+  "Bulls": [
+    {name: "Michael Jordan (CHI)", position: "SG", rating: 99},
+    {name: "Scottie Pippen", position: "SF", rating: 95},
+    {name: "Derrick Rose (CHI)", position: "PG", rating: 90},
+    {name: "Dennis Rodman", position: "PF", rating: 83},
+    {name: "Toni Kukoc", position: "6th", rating: 78},
+    {name: "Joakim Noah", position: "C", rating: 77}
+  ],
+  "Celtics": [
+    {name: "Larry Bird", position: "SF", rating: 96},
+    {name: "Paul Pierce", position: "SF", rating: 88},
+    {name: "Kevin Garnett", position: "PF", rating: 95},
+    {name: "Rajon Rondo", position: "PG", rating: 85},
+    {name: "6th Man - John Havlicek", position: "6th", rating: 87},
+    {name: "Robert Parish", position: "C", rating: 84}
+  ]
+};
+
+const TEAMS = Object.keys(DATA).sort();
+const POSITIONS = ['PG','SG','SF','PF','C','6th'];
+
+// ============ STATE ============
+let state = {
+  currentTeam: null,
+  spinningPlayer: 1, // who spun and has first pick this round (1 or 2)
+  turn: 1, // whose action it is (picker) - starts player1
+  p1: { roster: {PG:null,SG:null,SF:null,PF:null,C:null,'6th':null}, score:0 },
+  p2: { roster: {PG:null,SG:null,SF:null,PF:null,C:null,'6th':null}, score:0 },
+  blocked: new Set() // set of drafted player unique IDs (team|name|pos)
+};
+
+// ============ UI SETUP ============
+const wheel = document.getElementById('wheel');
+const ctx = wheel.getContext('2d');
+const spinBtn = document.getElementById('spinBtn');
+const randomTeamBtn = document.getElementById('randomTeamBtn');
+const teamList = document.getElementById('teamList');
+const currentBadge = document.getElementById('currentBadge');
+const currentTeamName = document.getElementById('currentTeamName');
+const positionsDiv = document.getElementById('positions');
+const playersContainer = document.getElementById('playersContainer');
+const searchInput = document.getElementById('searchInput');
+const turnLabel = document.getElementById('turnLabel');
+const p1RosterDiv = document.getElementById('p1Roster');
+const p2RosterDiv = document.getElementById('p2Roster');
+const p1ScoreEl = document.getElementById('p1Score');
+const p2ScoreEl = document.getElementById('p2Score');
+
+// render team list
+function renderTeamList(){
+  teamList.innerHTML = '';
+  TEAMS.forEach(t=>{
+    const el = document.createElement('div');
+    el.className='team-item';
+    el.textContent = t;
+    el.onclick = ()=>selectTeam(t);
+    teamList.appendChild(el);
+  });
+}
+renderTeamList();
+
+// draw wheel
+function drawWheel(highlightIndex=null, rotation=0){
+  const cx = wheel.width/2, cy = wheel.height/2, r = 180;
+  ctx.clearRect(0,0,wheel.width,wheel.height);
+  const slice = 2*Math.PI/TEAMS.length;
+  TEAMS.forEach((team,i)=>{
+    const start = i*slice + rotation;
+    ctx.beginPath();
+    ctx.moveTo(cx,cy);
+    ctx.arc(cx,cy,r,start,start+slice);
+    ctx.closePath();
+    ctx.fillStyle = (i%2===0)?'#083046':'#0b2f4a';
+    ctx.fill();
+    ctx.save();
+    ctx.translate(cx,cy);
+    ctx.rotate(start + slice/2);
+    ctx.fillStyle = '#fff';
+    ctx.textAlign='center';
+    ctx.font='14px Arial';
+    ctx.fillText(TEAMS[i], r-70, 0);
+    ctx.restore();
+  });
+  // pointer
+  ctx.fillStyle='#ffb400';
+  ctx.beginPath();ctx.moveTo(cx,cy-r-6);ctx.lineTo(cx-10,cy-r+18);ctx.lineTo(cx+10,cy-r+18);ctx.closePath();ctx.fill();
+}
+
+drawWheel();
+
+// spin animation
+function spinWheelAndPick(){
+  if(spinning) return; spinning=true;
+  const spins = Math.floor(Math.random()*6)+6; // random spins
+  const finalIndex = Math.floor(Math.random()*TEAMS.length);
+  let frames = spins*TEAMS.length + finalIndex;
+  let i=0;
+  function frame(){
+    const rot = (i/ (spins*TEAMS.length + TEAMS.length)) * 2*Math.PI;
+    drawWheel(null, rot);
+    if(i<frames){ i++; requestAnimationFrame(frame);} else { spinning=false; selectTeam(TEAMS[finalIndex]); }
+  }
+  frame();
+}
+let spinning=false;
+spinBtn.onclick = ()=>{
+  // set who spun to current turn (turn player spins and gets first pick), but from rules: player1 starts and spins first
+  state.spinningPlayer = state.turn;
+  spinWheelAndPick();
+}
+randomTeamBtn.onclick = ()=>{ state.spinningPlayer = state.turn; const t = TEAMS[Math.floor(Math.random()*TEAMS.length)]; selectTeam(t); }
+
+function selectTeam(team){
+  state.currentTeam = team;
+  currentBadge.textContent = team[0];
+  currentTeamName.textContent = team;
+  renderPositions();
+  playersContainer.innerHTML='';
+  searchInput.value='';
+}
+
+// positions UI
+function renderPositions(){
+  positionsDiv.innerHTML='';
+  POSITIONS.forEach(pos=>{
+    const b = document.createElement('button'); b.className='pos-btn'; b.textContent=pos;
+    b.onclick = ()=>showPlayersForPosition(pos);
+    positionsDiv.appendChild(b);
+  });
+}
+
+// show players list for selected pos and current team
+let activePosition = null;
+function showPlayersForPosition(pos){
+  activePosition = pos;
+  const list = getPlayersForCurrentTeamAndPos(pos);
+  renderPlayerList(list);
+}
+
+function getPlayersForCurrentTeamAndPos(pos){
+  if(!state.currentTeam) return [];
+  const all = DATA[state.currentTeam] || [];
+  return all.filter(p=>p.position===pos);
+}
+
+function renderPlayerList(list){
+  playersContainer.innerHTML='';
+  const search = searchInput.value.trim().toLowerCase();
+  const filtered = list.filter(p=>p.name.toLowerCase().includes(search));
+  if(filtered.length===0){ playersContainer.innerHTML='<div class="small muted">No players found for that position.</div>'; return; }
+  filtered.forEach(p=>{
+    const id = `${state.currentTeam}|${p.name}|${p.position}`;
+    const el = document.createElement('div'); el.className='player-card';
+    el.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center"><div><strong>${p.name}</strong><div class='small muted'>${p.position} · ${state.currentTeam}</div></div><div class='small'>${p.rating}</div></div>`;
+    const btn = document.createElement('button'); btn.textContent='Pick'; btn.style.marginTop='8px';
+    if(state.blocked.has(id)) { btn.disabled=true; btn.textContent='Taken'; }
+    btn.onclick = ()=>{ pickPlayer(p); };
+    el.appendChild(btn);
+    playersContainer.appendChild(el);
+  });
+}
+
+searchInput.addEventListener('input', ()=>{ if(activePosition) renderPlayerList(getPlayersForCurrentTeamAndPos(activePosition)); });
+
+// pick player logic
+function pickPlayer(player){
+  if(!state.currentTeam) return alert('Spin the wheel or pick a team first');
+  const id = `${state.currentTeam}|${player.name}|${player.position}`;
+  if(state.blocked.has(id)) return alert('That player is already drafted');
+  // assign to current pick order: spinningPlayer gets first pick this round
+  const pickerOrder = state.spinningPlayer; // 1 or 2
+  // But user's rule: player who spun picks first, then the other picks from same team, then next spin by other player who gets first pick of that round.
+  // Implement: when team selected, allow first pickerChoice then toggle turn to other for second pick. We'll manage by state.waitingForSecondPick
+  if(!state.waitingForSecondPick){
+    // first pick of the round by spinningPlayer
+    assignToPlayer(pickerOrder, player);
+    state.waitingForSecondPick = true;
+    state.turn = (pickerOrder===1)?2:1; // now other player picks
+    updateTurnLabel();
+    // block the id
+    state.blocked.add(id);
+    // after pick, refresh lists
+    if(activePosition) renderPlayerList(getPlayersForCurrentTeamAndPos(activePosition));
+  } else {
+    // second pick must be by the other player and must be from same team
+    assignToPlayer(state.turn, player);
+    state.blocked.add(id);
+    // round over: switch spinning player to other user
+    state.waitingForSecondPick = false;
+    state.spinningPlayer = (state.spinningPlayer===1)?2:1;
+    // set turn to spinningPlayer next (so they will spin)
+    state.turn = state.spinningPlayer;
+    updateTurnLabel();
+    if(activePosition) renderPlayerList(getPlayersForCurrentTeamAndPos(activePosition));
+  }
+  recomputeScores();
+}
+
+function assignToPlayer(playerNum, player){
+  // open a dialog to choose which slot (they said click slot then pick player), but user chose click position first. So we'll auto-fill the activePosition slot.
+  const slot = activePosition;
+  if(!slot) return alert('Choose a position slot first');
+  const target = (playerNum===1)?state.p1:state.p2;
+  if(target.roster[slot]){
+    // if already filled, ask to confirm replace
+    if(!confirm('This slot is already filled. Replace?')) return;
+  }
+  target.roster[slot] = {team: state.currentTeam, name: player.name, position: player.position, rating: player.rating};
+  renderRosters();
+}
+
+function renderRosters(){
+  p1RosterDiv.innerHTML=''; p2RosterDiv.innerHTML='';
+  POSITIONS.forEach(pos=>{
+    const p1 = state.p1.roster[pos];
+    const p2 = state.p2.roster[pos];
+    const el1 = document.createElement('div'); el1.className='player-card'; el1.innerHTML = `<div class='small'>${pos}</div>` + (p1?`<div><strong>${p1.name}</strong><div class='small muted'>${p1.team} · ${p1.rating}</div></div>`:'<div class="small muted">Empty</div>');
+    const el2 = document.createElement('div'); el2.className='player-card'; el2.innerHTML = `<div class='small'>${pos}</div>` + (p2?`<div><strong>${p2.name}</strong><div class='small muted'>${p2.team} · ${p2.rating}</div></div>`:'<div class="small muted">Empty</div>');
+    p1RosterDiv.appendChild(el1); p2RosterDiv.appendChild(el2);
+  });
+}
+
+function updateTurnLabel(){ turnLabel.textContent = (state.turn===1)?'Player 1':'Player 2'; }
+updateTurnLabel();
+
+// recompute scores using a custom formula (approx 2K + synergy):
+// base: sum of player ratings
+// synergy: + bonus if roster has diverse positions and complementary stars (reduce stacking)
+function recomputeScores(){
+  function scoreFor(roster){
+    const players = Object.values(roster).filter(Boolean);
+    let base = players.reduce((s,p)=>s+p.rating,0);
+    // diversity bonus: +10 if 5 of 5 starting positions filled (PG,SG,SF,PF,C)
+    const startingFilled = ['PG','SG','SF','PF','C'].every(pos=>roster[pos]);
+    if(startingFilled) base += 10;
+    // stacking penalty: if more than 2 players >90 rating, small penalty (they may overlap role)
+    const stars = players.filter(p=>p.rating>=90).length;
+    if(stars>=2) base -= (stars-1)*3; // small penalty
+    // chemistry: if players come from same team (same team string) give small bonus
+    const teams = players.map(p=>p.team);
+    const uniqueTeams = new Set(teams);
+    const sameTeamBonus = players.length - uniqueTeams.size; // count duplicates
+    base += sameTeamBonus*2;
+    return Math.round(base);
+  }
+  state.p1.score = scoreFor(state.p1.roster);
+  state.p2.score = scoreFor(state.p2.roster);
+  p1ScoreEl.textContent = state.p1.score;
+  p2ScoreEl.textContent = state.p2.score;
+}
+
+// initialize
+renderRosters();
+
+// helpful: allow clicking roster slots to open position and show players for that team
+p1RosterDiv.addEventListener('click',(e)=>{ const slot = getClickedSlot(e); if(slot) { activePosition=slot; showPlayersForPosition(slot); } });
+p2RosterDiv.addEventListener('click',(e)=>{ const slot = getClickedSlot(e); if(slot) { activePosition=slot; showPlayersForPosition(slot); } });
+
+function getClickedSlot(e){
+  // find closest .player-card and read the small text pos
+  let el = e.target; while(el && !el.classList.contains('player-card')) el = el.parentElement;
+  if(!el) return null;
+  const small = el.querySelector('.small');
+  if(!small) return null;
+  const pos = small.textContent.trim();
+  if(POSITIONS.includes(pos)) return pos; return null;
+}
+
+// allow clearing game
+function resetGame(){
+  if(!confirm('Reset draft and scores?')) return;
+  state = { currentTeam:null, spinningPlayer:1, turn:1, p1:{roster:{PG:null,SG:null,SF:null,PF:null,C:null,'6th':null},score:0}, p2:{roster:{PG:null,SG:null,SF:null,PF:null,C:null,'6th':null},score:0}, blocked:new Set() };
+  currentBadge.textContent='NBA'; currentTeamName.textContent='Spin the wheel to pick a team'; renderRosters(); updateTurnLabel(); playersContainer.innerHTML='';
+}
+
+// keyboard shortcuts
+window.addEventListener('keydown',(e)=>{
+  if(e.key==='r') spinBtn.click();
+  if(e.key==='Escape') resetGame();
+});
+
+// Developer note: To expand to ALL teams and ALL-TIME players, replace the DATA object
+// above with a full JSON of every team mapping to an array of player entries.
+// Each entry should be unique per team+name+position so the same player at different primes
+// or positions is its own draftable item. You can generate that dataset by scraping historical
+// rosters or using an API. For school use, store the JSON locally in the page so it runs offline.
+
+</script>
+</body>
+</html>
